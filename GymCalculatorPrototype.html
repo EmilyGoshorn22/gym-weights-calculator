@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#111">
+<title>Gym Plate Calculator</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #0f0f0f;
+    color: #eee;
+    min-height: 100vh;
+    padding: 12px;
+    max-width: 480px;
+    margin: 0 auto;
+  }
+  h1 { text-align: center; font-size: 1.4rem; margin: 8px 0 16px; color: #4ade80; }
+  .card {
+    background: #1a1a1a;
+    border-radius: 16px;
+    padding: 16px;
+    margin-bottom: 14px;
+    border: 1px solid #333;
+  }
+  label { display: block; font-size: 0.85rem; color: #aaa; margin-bottom: 6px; }
+  input[type="number"], select {
+    width: 100%;
+    font-size: 1.6rem;
+    padding: 12px;
+    border-radius: 12px;
+    border: 2px solid #333;
+    background: #111;
+    color: #fff;
+    text-align: center;
+  }
+  .row { display: flex; gap: 10px; margin-bottom: 10px; }
+  .row > * { flex: 1; }
+  button {
+    font-size: 1.3rem;
+    padding: 16px;
+    border: none;
+    border-radius: 14px;
+    background: #22c55e;
+    color: #000;
+    font-weight: 700;
+    width: 100%;
+    margin-top: 8px;
+    cursor: pointer;
+  }
+  button:active { transform: scale(0.97); }
+  .result {
+    font-size: 1.5rem;
+    text-align: center;
+    line-height: 1.5;
+    min-height: 80px;
+  }
+  .plates {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .plate {
+    background: #333;
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-weight: 700;
+    font-size: 1.1rem;
+  }
+  .settings { font-size: 0.9rem; }
+  .settings input { font-size: 1rem; padding: 8px; }
+  .settings label { margin-top: 10px; }
+  .small { font-size: 0.85rem; color: #888; text-align: center; margin-top: 8px; }
+  .quick {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .quick button {
+    padding: 12px 4px;
+    font-size: 1rem;
+    background: #333;
+    color: #fff;
+  }
+</style>
+</head>
+<body>
+
+<h1>🏋️ Plate Calculator</h1>
+
+<div class="card">
+  <label>Goal Weight (lb)</label>
+  <input type="number" id="goal" value="225" inputmode="numeric" pattern="[0-9]*">
+  
+  <div class="quick">
+    <button onclick="setGoal(135)">135</button>
+    <button onclick="setGoal(185)">185</button>
+    <button onclick="setGoal(225)">225</button>
+    <button onclick="setGoal(275)">275</button>
+    <button onclick="setGoal(315)">315</button>
+    <button onclick="setGoal(365)">365</button>
+    <button onclick="setGoal(405)">405</button>
+    <button onclick="setGoal(455)">455</button>
+  </div>
+</div>
+
+<div class="card">
+  <label>Bar</label>
+  <select id="bar">
+    <option value="55">55 lb Olympic</option>
+    <option value="45">45 lb</option>
+    <option value="35">35 lb</option>
+    <option value="25">25 lb</option>
+    <option value="0">No bar (machine)</option>
+  </select>
+</div>
+
+<button onclick="calculate()">CALCULATE</button>
+
+<div class="card">
+  <div class="result" id="result">
+    Enter a weight and hit Calculate
+  </div>
+  <div class="plates" id="plates"></div>
+  <div class="small" id="note"></div>
+</div>
+
+<div class="card settings">
+  <strong>Gym Inventory (edit to match your plates)</strong>
+  <label>Available plate sizes (lb) — one per line</label>
+  <textarea id="platesList" rows="6" style="width:100%;font-size:1.1rem;padding:10px;border-radius:10px;background:#111;color:#fff;border:2px solid #333;">45
+35
+25
+10
+5
+2.5</textarea>
+  <p class="small">These are the plate weights the calculator is allowed to use. Change them to whatever is actually in your gym.</p>
+</div>
+
+<script>
+  // Default plate sizes (will be overridden by the textarea)
+  let plateSizes = [45, 35, 25, 10, 5, 2.5];
+
+  function setGoal(w) {
+    document.getElementById('goal').value = w;
+    calculate();
+  }
+
+  function getPlates() {
+    const text = document.getElementById('platesList').value;
+    return text.split('\n')
+               .map(s => parseFloat(s.trim()))
+               .filter(n => !isNaN(n) && n > 0)
+               .sort((a,b) => b - a);   // heaviest first
+  }
+
+  function findCombination(targetPerSide, available) {
+    // Greedy + small search for exact or closest
+    // We look for the combination with fewest plates that is ≤ target
+    // Prefer exact match, then closest under
+
+    let best = null;
+    let bestDiff = Infinity;
+    let bestCount = Infinity;
+
+    function search(remaining, startIdx, current) {
+      if (remaining < 0) return;
+      if (remaining === 0) {
+        const count = current.length;
+        if (count < bestCount || (count === bestCount && remaining < bestDiff)) {
+          best = [...current];
+          bestCount = count;
+          bestDiff = 0;
+        }
+        return;
+      }
+      if (startIdx >= available.length) {
+        // track closest under
+        const diff = remaining;
+        if (diff < bestDiff || (diff === bestDiff && current.length < bestCount)) {
+          best = [...current];
+          bestCount = current.length;
+          bestDiff = diff;
+        }
+        return;
+      }
+
+      const plate = available[startIdx];
+      // take as many as possible of this plate (up to 8 for safety)
+      const maxTake = Math.min(8, Math.floor(remaining / plate) + 1);
+      for (let take = maxTake; take >= 0; take--) {
+        for (let i = 0; i < take; i++) current.push(plate);
+        search(remaining - take * plate, startIdx + 1, current);
+        for (let i = 0; i < take; i++) current.pop();
+      }
+    }
+
+    search(targetPerSide, 0, []);
+    return best || [];
+  }
+
+  function calculate() {
+    plateSizes = getPlates();
+    const goal = parseFloat(document.getElementById('goal').value) || 0;
+    const bar = parseFloat(document.getElementById('bar').value) || 0;
+
+    if (goal <= bar) {
+      document.getElementById('result').innerHTML = `Just the bar (${bar} lb)`;
+      document.getElementById('plates').innerHTML = '';
+      document.getElementById('note').textContent = '';
+      return;
+    }
+
+    const plateWeight = goal - bar;
+    const perSide = plateWeight / 2;
+
+    // Must be even total plate weight
+    if (plateWeight % 1 !== 0 && !Number.isInteger(perSide * 2)) {
+      // allow half pounds
+    }
+
+    const combo = findCombination(perSide, plateSizes);
+
+    const actualPerSide = combo.reduce((a,b) => a+b, 0);
+    const actualTotal = bar + actualPerSide * 2;
+    const diff = goal - actualTotal;
+
+    let html = `<strong>${actualTotal} lb</strong><br>`;
+    html += `${actualPerSide} lb per side`;
+
+    if (Math.abs(diff) > 0.1) {
+      html += `<br><span style="color:#f87171">Closest available</span>`;
+    }
+
+    document.getElementById('result').innerHTML = html;
+
+    // Show plates
+    const counts = {};
+    combo.forEach(p => counts[p] = (counts[p] || 0) + 1);
+
+    let plateHtml = '';
+    Object.keys(counts).sort((a,b) => b-a).forEach(p => {
+      plateHtml += `<div class="plate">${counts[p]} × ${p} lb</div>`;
+    });
+    document.getElementById('plates').innerHTML = plateHtml || '<div class="plate">Empty bar</div>';
+
+    if (Math.abs(diff) > 0.1) {
+      document.getElementById('note').textContent = 
+        `Requested ${goal} lb → can make ${actualTotal} lb (${diff > 0 ? 'short' : 'over'} by ${Math.abs(diff).toFixed(1)} lb)`;
+    } else {
+      document.getElementById('note').textContent = 'Exact match';
+    }
+  }
+
+  // Auto-calculate on load
+  calculate();
+</script>
+</body>
+</html>
